@@ -3,7 +3,7 @@
 abi3audit==0.0.26 \
     --hash=sha256:44b5fa5ddc8acdfdbd221f400d48b8a205df519e8f4c6d57a349837ac88d0ff8 \
     --hash=sha256:b94b774984e50ec03481c1dda88c48079f6baec870b263bf7f5e7415feb8802d
-    # via -r locks/cibw.in
+    # via -r cibw.in
 abi3info==2026.9.25 \
     --hash=sha256:bfca7d2845517c15cee1ae5c4be0d4803070ac6837e9b0c4da1317b72b64dbc9 \
     --hash=sha256:d5cbf46f358a4e0cafa171572adb67e5dce14a1b316e3c9f577234dbafcd5214
@@ -199,7 +199,7 @@ charset-normalizer==3.5.3 \
 delvewheel==1.13.4 \
     --hash=sha256:30bf2b6397e33a2523abf0a318eeb2bfa4960d3ce543c7bf65097fa8c981010f \
     --hash=sha256:e86970563bb34d11e705ccadc6cec9e261f29be065aebd82448e2bf87dae509d
-    # via -r locks/cibw.in
+    # via -r cibw.in
 distlib==0.4.5 \
     --hash=sha256:0e40821787eb8831fad1a5a240bc1492f4b206dac47b2f6307576109a6539020 \
     --hash=sha256:5ecb9de421959c555a9c322614685c4584c5875030047663ae54042ffca80a61
@@ -240,10 +240,10 @@ pefile==2024.8.26 \
     # via
     #   abi3audit
     #   delvewheel
-pip==26.3 \
-    --hash=sha256:6c36ae7da8695be67e3cd9f7d87919667ced53f57ce2ede75d89b5912ed2bc4c \
-    --hash=sha256:f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13
-    # via -r locks/cibw.in
+pip==26.3.1 \
+    --hash=sha256:5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb \
+    --hash=sha256:ee241985dd691cdaad474d27452e5014a546fb24b174c8b6419f8b77792c6a79
+    # via -r cibw.in
 platformdirs==4.16.0 \
     --hash=sha256:95b650a05a7ff99a7b1dc618e19ae3fd4711431d0bd42fef3ece7d4014b6a2ef \
     --hash=sha256:b1e850499b77dd0c1d949a34c72f54efa964c59e66eb94bcc9ea05ceeb33dc18
@@ -290,7 +290,7 @@ urllib3==2.8.1 \
     # via
     #   requests
     #   requests-cache
-virtualenv==21.17.0 \
-    --hash=sha256:3556e39823d66ebc10ee1bb9e946613b4cec6d0ebc9ee1faa094c266cdeb0143 \
-    --hash=sha256:8d3bca9909065800ebca3eb222c9dbebef2ab01d9512c18c0a995957e827d144
-    # via -r locks/cibw.in
+virtualenv==21.18.1 \
+    --hash=sha256:a7bd065c3ac0c1d22f541065acfe4eb9ca047adac454d2585e8db0a77d4ce116 \
+    --hash=sha256:db604e21fd6dcdac97f0da4eb01b884f06d3845734cfbda90dbe2d59ad410cf7
+    # via -r cibw.in
