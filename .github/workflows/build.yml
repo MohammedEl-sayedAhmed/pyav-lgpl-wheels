@@ -142,7 +142,10 @@ jobs:
               for file in "$source" "$source.sig"; do
                 curl -fsSL --retry 3 -o "$file" "https://repo.msys2.org/mingw/sources/$file"
               done
-              pacman-key --verify "$source.sig" "$source"
+              # As pacman checks its packages: a key that MSYS2's keyring trusts, not any key in it. "pacman-key --verify"
+              # does the same, but not on MSYS2: it wants a line in gpg.conf that MSYS2's own version never writes
+              status=$(gpg --homedir /etc/pacman.d/gnupg --status-fd 1 --verify "$source.sig" "$source")
+              grep -E '^\[GNUPG:\] TRUST_(FULLY|ULTIMATE) ' <<< "$status"
             fi
           done
 
