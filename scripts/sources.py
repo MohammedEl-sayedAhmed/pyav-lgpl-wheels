@@ -37,7 +37,7 @@ def main(extra):
     dist.mkdir(exist_ok=True)
     text, without = [], []
     for path in archives(extra):
-        found = licences(path) if not path.name.endswith(".zst") else []  # Python 3.12 can't read those
+        found = licences(path) if not path.name.endswith(".zst") else []  # MSYS2's: the project's own archive is inside
         without += [] if found else [path.name]
         text += [f"{'=' * 100}\n{path.name}: {name}\n{'=' * 100}\n\n{body.rstrip()}\n" for name, body in found]
     (dist / f"{NAME}-licences.txt").write_text("\n".join(text), encoding="utf-8")
