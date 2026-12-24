@@ -12,7 +12,8 @@ later. The wheels are in the releases only, not on PyPI.
 The workflow [build.yml](.github/workflows/build.yml) does the same as PyAV's own two builds:
 
 1. `scripts/prepare.py` gets [pyav-ffmpeg](https://github.com/PyAV-Org/pyav-ffmpeg), PyAV's recipe for FFmpeg, and
-   PyAV's source package. It takes x264 and x265 out of the recipe, and prints the changes into the log.
+   PyAV's source package. It takes x264 and x265 out of the recipe, and prints the changes into the log. For Windows it
+   also corrects the name of zlib's DLL in the recipe: MSYS2's compiler uses `libz-1.dll` since zlib 1.4, not `zlib1.dll`.
 2. The recipe downloads the sources of FFmpeg and 16 other projects, and checks the SHA-256 of each one.
 3. FFmpeg is built on Linux (in the `manylinux_2_28` container) and on Windows (with MSYS2).
 4. PyAV is built against it.
@@ -24,7 +25,8 @@ stops. The script also stops when the recipe isn't as it expects.
 ## What is checked
 
 - `scripts/compare.py` compares the libraries with the ones PyAV publishes. Only x264 and x265 may be missing, and
-  nothing may be new.
+  nothing may be new. The finished wheel must then have exactly the libraries that were built, and on Linux the
+  container's as well (libxcb, libXau and libdrm).
 - `tools/check_wheel.py` runs on the finished wheel, on Linux and on Windows. FFmpeg must report the LGPL, and none of
   `--enable-gpl`, `--enable-nonfree`, `--enable-libx264` and `--enable-libx265`. No file may be x264 or x265. VP9, MPEG-4,
   Opus, AAC, MP3 and FLAC must encode and decode.
@@ -46,7 +48,7 @@ this release:
 
 - the recipe: <https://github.com/PyAV-Org/pyav-ffmpeg>, commit `11aa2e28d0f07657da5f7256ba59e1e9214f9009`
 - a copy of it, should that address stop working: <https://github.com/MohammedEl-sayedAhmed/pyav-ffmpeg>, at the same commit
-- the changes: `without_x26x` in [scripts/prepare.py](scripts/prepare.py)
+- the changes: `without_x26x` and `with_libz1` in [scripts/prepare.py](scripts/prepare.py)
 
 Each file of a release also has an attestation, which says which commit and which run of the workflow made it:
 

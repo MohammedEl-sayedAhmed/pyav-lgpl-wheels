@@ -34,6 +34,9 @@ every build can check that.
 
 - `scripts/prepare.py` finds what it takes out by name, and stops when it doesn't find exactly what it expects. A patch
   would have to quote lines of the recipe and of FFmpeg, and it would fail on any change near them.
+- One name in the recipe is corrected too. It copies `zlib1.dll` for Windows, and since zlib 1.4 MSYS2's compiler links
+  with `libz-1.dll`. Without the correction the last build step takes that file from wherever the runner has one. So the
+  finished wheel is also compared with the libraries that were built.
 - The recipe isn't copied. Each release links to it at its exact commit, and a fork keeps it in case that address stops
   working.
 - The version is `18.1.1+lgpl1`. What comes after the `+` is Python's mark for a changed build, so nobody takes the file

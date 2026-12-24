@@ -1,7 +1,8 @@
 """Makes the two folders that the builds start from, in work/:
 
-  work/recipe   pyav-ffmpeg at its pinned commit, without x264 and x265 (without_x26x). source/ has the pinned
-                config.guess and config.sub, so the recipe doesn't fetch today's
+  work/recipe   pyav-ffmpeg at its pinned commit, without x264 and x265 (without_x26x), and with the zlib that
+                Windows needs today (with_libz1). source/ has the pinned config.guess and config.sub, so the recipe
+                doesn't fetch today's
   work/pyav     PyAV's source package, with the version of our wheel, the locks and tools/
 
     python scripts/prepare.py
@@ -82,6 +83,14 @@ def without_x26x(recipe):
                f"{path.name} still names x264 or x265")
 
 
+def with_libz1(recipe):
+    """MSYS2's compiler links with libz-1.dll since its zlib 1.4. The recipe still copies the DLL of before, zlib1.dll."""
+    path = recipe / "scripts" / "build-ffmpeg.py"
+    text = path.read_text(encoding="utf-8")
+    expect(text.count('"zlib1.dll",') == 2, "scripts/build-ffmpeg.py doesn't copy zlib1.dll in two places")  # x86-64 and ARM
+    path.write_text(text.replace('"zlib1.dll",', '"libz-1.dll",'), encoding="utf-8")
+
+
 def recipe():
     folder, pins = WORK / "recipe", PINS["recipe"]
     folder.mkdir(parents=True)
@@ -89,6 +98,7 @@ def recipe():
     git("fetch", "--quiet", "--depth=1", pins["repository"], pins["commit"], cwd=folder)
     git("checkout", "--quiet", "FETCH_HEAD", cwd=folder)
     without_x26x(folder)
+    with_libz1(folder)
     git("--no-pager", "diff", "--irreversible-delete", cwd=folder)  # a deleted file by its name only
     shutil.copytree(ROOT / "locks", folder / "locks")
     for name in ("config.guess", "config.sub"):
