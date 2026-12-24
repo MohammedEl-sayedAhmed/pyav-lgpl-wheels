@@ -202,12 +202,6 @@ jobs:
           name: ffmpeg-${{ runner.os }}
           path: ffmpeg
 
-      # What Windows' own H.264 encoder needs. Windows Server has it as a feature that may be off
-      - name: Is Media Foundation there?
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: Get-WindowsFeature Server-Media-Foundation | Format-Table Name, InstallState
-
       # The wheel is for the stable ABI (cp311-abi3): one file for Python 3.11 and every later one
       - name: Build and check the wheel
         env:

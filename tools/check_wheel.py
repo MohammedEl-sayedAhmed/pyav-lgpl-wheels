@@ -24,6 +24,7 @@ def pictures(name):
     with av.open(data, "w", format="matroska") as c:
         s = c.add_stream(name, rate=10)
         s.width, s.height, s.pix_fmt = 320, 240, "yuv420p"
+        s.bit_rate = 500_000  # PyAV's default is 0, and h264_mf doesn't open with that
         for i in range(10):
             frame = av.VideoFrame(320, 240, "yuv420p")
             for plane in frame.planes:
