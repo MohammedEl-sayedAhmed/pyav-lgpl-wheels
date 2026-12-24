@@ -140,7 +140,8 @@ jobs:
             cp -r "/mingw64/share/licenses/${package#mingw-w64-x86_64-}" licences/
             if [ ! -e "$source" ]; then  # GCC's has two of the DLLs
               for file in "$source" "$source.sig"; do
-                curl -fsSL --retry 3 -o "$file" "https://repo.msys2.org/mingw/sources/$file"
+                curl -fsSL --retry 3 -o "$file" "https://repo.msys2.org/mingw/sources/$file" ||
+                  { echo "::error::MSYS2's server doesn't give $file, the source of $dll.dll"; exit 1; }
               done
               # As pacman checks its packages: a key that MSYS2's keyring trusts, not any key in it. "pacman-key --verify"
               # does the same, but not on MSYS2: it wants a line in gpg.conf that MSYS2's own version never writes

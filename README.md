@@ -91,8 +91,8 @@ Dependabot raises the version in `reminder/requirements.txt`. That is only a rem
 
 ## What is pinned
 
-These are pinned by hash: PyAV, the recipe, the source archives, `config.guess` and `config.sub`, the container, the Python
-that builds the Windows wheel, the Python tools (`locks/`) and the actions.
+These are pinned by hash: PyAV, the recipe, the libraries PyAV publishes, the source archives, `config.guess` and
+`config.sub`, the container, the Python that builds the Windows wheel, the Python tools (`locks/`) and the actions.
 
 These are not:
 

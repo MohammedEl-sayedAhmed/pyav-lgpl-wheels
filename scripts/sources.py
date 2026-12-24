@@ -18,7 +18,7 @@ from pathlib import Path
 from upstream import PINS, ROOT, VERSION
 
 NAME = f"av-{VERSION}"
-LICENCE = re.compile(r"(.*/)?(COPYING|LICEN[CS]E|COPYRIGHT|PATENTS|NOTICE)([._-][^/]*)?", re.IGNORECASE)
+LICENCE = re.compile(r"(.*/)?(COPYING|LICEN[CS]E|COPYRIGHT|PATENTS|NOTICE)(v[0-9]|[._-][^/]*)?", re.IGNORECASE)
 ASIDE = re.compile(r"/(examples|tests?|googletest)/")  # folders with nothing in them that gets into a wheel
 COMMENT = re.compile(r"/\*.*?\*/|(?:^[ \t]*//.*\n)+", re.DOTALL | re.MULTILINE)
 OURS = ("README.md", "LICENSE", "upstream.json", "scripts", "tools", "locks", "reminder", "docs", ".github")
