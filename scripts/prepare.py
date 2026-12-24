@@ -1,9 +1,10 @@
-"""Makes the two folders that the builds start from, in work/:
+"""Makes the folders that the builds start from, in work/:
 
   work/recipe   pyav-ffmpeg at its pinned commit, without x264 and x265 (without_x26x), and with the zlib that
                 Windows needs today (with_libz1). source/ has the pinned config.guess and config.sub, so the recipe
                 doesn't fetch today's
   work/pyav     PyAV's source package, with the version of our wheel, the locks and tools/
+  work/container   the source archives of the three libraries that the Linux wheel gets from the build container
 
     python scripts/prepare.py
 
@@ -105,6 +106,11 @@ def recipe():
         download(PINS["config"]["url"] + name, folder / "source" / name, PINS["config"][name])
 
 
+def container():
+    for pins in PINS["container"].values():
+        download(pins["url"], WORK / "container" / pins["url"].rsplit("/", 1)[1], pins["sha256"])
+
+
 def pyav():
     pins = PINS["pyav"]
     archive = download(pins["url"], WORK / f"av-{pins['version']}.tar.gz", pins["sha256"])
@@ -127,5 +133,6 @@ if __name__ == "__main__":
         if made.exists():
             raise SystemExit(f"{made} is there already: delete it first")
     recipe()
+    container()
     pyav()
     print(f"prepared {VERSION}")

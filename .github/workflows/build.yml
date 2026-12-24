@@ -36,6 +36,7 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       recipe: ${{ steps.version.outputs.recipe }}
       copy: ${{ steps.version.outputs.copy }}
+      container: ${{ steps.version.outputs.container }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,6 +75,7 @@ jobs:
           name: sources
           path: |
             work/av-*.tar.gz
+            work/container
             work/recipe/source
           if-no-files-found: error
 
@@ -121,6 +123,36 @@ jobs:
             mingw-w64-x86_64-gcc
             mingw-w64-x86_64-nasm
 
+      # For the release: the five DLLs of MSYS2 that go into the Windows wheel, each with the source package of its version,
+      # checked against its signature with MSYS2's keys, and with its licence. Before the build, so that a failure shows soon
+      - name: Get the sources and licences of MSYS2's DLLs
+        if: runner.os == 'Windows'
+        run: |
+          set -euo pipefail
+          mkdir -p msys2/licences
+          cd msys2
+          for dll in libgcc_s_seh-1 libiconv-2 libstdc++-6 libwinpthread-1 libz-1; do
+            package=$(pacman -Qqo "/mingw64/bin/$dll.dll")
+            version=$(pacman -Q "$package" | cut -d' ' -f2)
+            base=$(sed -n '/^%BASE%$/{n;p}' "/var/lib/pacman/local/$package-$version/desc")
+            source="$base-$version.src.tar.zst"
+            echo "$dll.dll: $package $version, from $source"
+            cp -r "/mingw64/share/licenses/${package#mingw-w64-x86_64-}" licences/
+            if [ ! -e "$source" ]; then  # GCC's has two of the DLLs
+              for file in "$source" "$source.sig"; do
+                curl -fsSL --retry 3 -o "$file" "https://repo.msys2.org/mingw/sources/$file"
+              done
+              pacman-key --verify "$source.sig" "$source"
+            fi
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'Windows'
+        with:
+          name: msys2
+          path: msys2
+          if-no-files-found: error
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: prepared
@@ -132,6 +164,7 @@ jobs:
           CIBW_BUILD: ${{ matrix.build }}
           CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
           CIBW_BUILD_FRONTEND: "pip; args: --no-build-isolation"
+          CIBW_DEPENDENCY_VERSIONS: locks/cibw.txt  # delvewheel, abi3audit and virtualenv: pip checks the hashes in it
           CIBW_BEFORE_BUILD_LINUX: pip install --require-hashes -r locks/build.txt && python scripts/build-ffmpeg.py /tmp/vendor
           CIBW_BEFORE_BUILD_WINDOWS: pip install --require-hashes -r locks\build.txt && python scripts\build-ffmpeg.py C:\cibw\vendor
           CIBW_REPAIR_WHEEL_COMMAND_LINUX: LD_LIBRARY_PATH=/tmp/vendor/lib:$LD_LIBRARY_PATH auditwheel repair --exclude libmvec.so.1 -w {dest_dir} {wheel}
@@ -140,6 +173,7 @@ jobs:
         run: |
           tar xf prepared.tar
           python -m pip install --require-hashes -r locks/host.txt
+          if [ "$RUNNER_OS" = Windows ]; then python scripts/windows_python.py; fi
           cd work/recipe
           python -m cibuildwheel --output-dir output
           mv output ../../output
@@ -149,21 +183,10 @@ jobs:
           TARBALL: ${{ matrix.tarball }}
         run: python scripts/compare.py "output/$TARBALL"
 
-      # The Windows wheel also has five DLLs of MSYS2. libiconv is the one whose licence (LGPL) asks for its source
-      - name: Get libiconv's source
-        if: runner.os == 'Windows'
-        run: |
-          version=$(pacman -Q mingw-w64-x86_64-libiconv | cut -d' ' -f2)
-          curl -fsSL --retry 3 -o "output/mingw-w64-libiconv-$version.src.tar.zst" \
-            "https://repo.msys2.org/mingw/sources/mingw-w64-libiconv-$version.src.tar.zst"
-          pacman -Qo /mingw64/bin/{libgcc_s_seh-1,libiconv-2,libstdc++-6,libwinpthread-1,libz-1}.dll  # for the log
-
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ffmpeg-${{ runner.os }}
-          path: |
-            output/ffmpeg-*.tar.gz
-            output/*.src.tar.zst
+          path: output/ffmpeg-*.tar.gz
           if-no-files-found: error
 
   wheel:
@@ -209,7 +232,11 @@ jobs:
           CIBW_BUILD: ${{ matrix.build }}
           CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
           CIBW_BUILD_FRONTEND: "pip; args: --no-build-isolation"
-          CIBW_BEFORE_BUILD_LINUX: pip install --require-hashes -r locks/build.txt && python tools/vendor.py /tmp/vendor
+          CIBW_DEPENDENCY_VERSIONS: locks/cibw.txt  # delvewheel, abi3audit and virtualenv: pip checks the hashes in it
+          # rpm stops the build when the container has other versions of its libraries than upstream.json
+          CIBW_BEFORE_BUILD_LINUX: >-
+            pip install --require-hashes -r locks/build.txt && python tools/vendor.py /tmp/vendor &&
+            rpm -q ${{ needs.sources.outputs.container }}
           CIBW_BEFORE_BUILD_WINDOWS: pip install --require-hashes -r locks\build.txt && python tools\vendor.py C:\cibw\vendor
           CIBW_ENVIRONMENT_LINUX: LD_LIBRARY_PATH=/tmp/vendor/lib:$LD_LIBRARY_PATH PKG_CONFIG_PATH=/tmp/vendor/lib/pkgconfig
           CIBW_ENVIRONMENT_WINDOWS: INCLUDE=C:\\cibw\\vendor\\include LIB=C:\\cibw\\vendor\\lib
@@ -220,6 +247,7 @@ jobs:
           mkdir work/pyav/tarballs
           cp ffmpeg/ffmpeg-*.tar.gz work/pyav/tarballs/
           python -m pip install --require-hashes -r locks/host.txt
+          if [ "$RUNNER_OS" = Windows ]; then python scripts/windows_python.py; fi
           cd work/pyav
           python -m cibuildwheel --output-dir ../../wheels
           ls ../../wheels/av-"$VERSION"-cp311-abi3-*.whl
@@ -271,19 +299,23 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "{ffmpeg,wheel}-*"
+          pattern: wheel-*
           merge-multiple: true
-          path: files
+          path: dist
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: sources
           path: work
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: msys2
+          path: msys2
+
       - name: Collect the wheels, the sources and the licences
         run: |
-          python scripts/sources.py files/*.src.tar.zst
-          mv files/*.whl dist/
+          python scripts/sources.py msys2
           cd dist
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS

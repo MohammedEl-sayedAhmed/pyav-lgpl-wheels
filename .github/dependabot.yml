@@ -13,7 +13,7 @@ updates:
       - dependency-name: av
         versions: [">=19"]  # these wheels stay at PyAV 18 for now
 
-  # The Python tools of the build: build.txt and host.txt, which uv makes from the .in files beside them
+  # The Python tools of the build: the .txt files, which uv makes from the .in files beside them
   - package-ecosystem: uv
     directory: "/locks"
     schedule:

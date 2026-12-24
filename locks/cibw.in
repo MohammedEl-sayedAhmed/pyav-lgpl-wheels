@@ -1,0 +1,4 @@
+abi3audit==0.0.26
+delvewheel==1.13.4
+pip==26.3
+virtualenv==21.17.0

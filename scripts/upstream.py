@@ -1,7 +1,8 @@
 """What upstream.json pins, and a download that is checked against it. Standard library only.
 
-    python scripts/upstream.py        prints version=, tag=, recipe= and copy=, as the workflow's outputs take them. It
-                                      stops when reminder/requirements.txt, which Dependabot raises, has another PyAV
+    python scripts/upstream.py        prints version=, tag=, recipe=, copy= and container=, as the workflow's outputs
+                                      take them. It stops when reminder/requirements.txt, which Dependabot raises, has
+                                      another PyAV
 """
 import hashlib
 import json
@@ -45,3 +46,4 @@ if __name__ == "__main__":
     recipe = PINS["recipe"]
     print(f"version={VERSION}\ntag={TAG}")
     print(f"recipe={recipe['repository']}/tree/{recipe['commit']}\ncopy={recipe['copy']}/tree/{recipe['commit']}")
+    print("container=" + " ".join(PINS["container"]))

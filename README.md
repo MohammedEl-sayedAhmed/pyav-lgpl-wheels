@@ -24,9 +24,10 @@ stops. The script also stops when the recipe isn't as it expects.
 
 ## What is checked
 
-- `scripts/compare.py` compares the libraries with the ones PyAV publishes. Only x264 and x265 may be missing, and
-  nothing may be new. The finished wheel must then have exactly the libraries that were built, and on Linux the
-  container's as well (libxcb, libXau and libdrm).
+- `scripts/compare.py` compares the names of the libraries with the ones PyAV publishes. Only x264 and x265 may be
+  missing, and nothing may be new. The finished wheel must then have exactly the libraries that were built, each one
+  once and with the same machine code. On Linux it also has three of the container (libxcb, libXau and libdrm), and only
+  their names are checked.
 - `tools/check_wheel.py` runs on the finished wheel, on Linux and on Windows. FFmpeg must report the LGPL, and none of
   `--enable-gpl`, `--enable-nonfree`, `--enable-libx264` and `--enable-libx265`. No file may be x264 or x265. VP9, MPEG-4,
   Opus, AAC, MP3 and FLAC must encode and decode.
@@ -38,13 +39,13 @@ stops. The script also stops when the recipe isn't as it expects.
 | File | What it is |
 |------|------------|
 | `av-…-cp311-abi3-….whl` | the wheel, one for each system |
-| `av-…-sources.tar` | the source of everything in the wheels: every source archive as it was downloaded, PyAV's source package and this repository |
-| `av-…-licences.txt` | the licence files of those projects |
+| `av-…-sources.tar` | the source archives of everything in the wheels as they were downloaded, PyAV's source package and this repository, but not PyAV's recipe |
+| `av-…-licences.txt` | the licence texts of those projects |
 | `SHA256SUMS` | the SHA-256 of each file |
 
-The source archives are in the release itself, because a project can move or delete its own. PyAV's
-recipe isn't copied: the notes of each release link to it at its exact commit, and to the script that changes it. For
-this release:
+The source archives are in the release itself, because a project can move or delete its own. PyAV's recipe isn't copied,
+because it names no licence. It also has small patches for five projects: FFmpeg, GMP, libvpl, libvpx and AMF's headers.
+The notes of each release link to it at its exact commit, and to the script that changes it. For this release:
 
 - the recipe: <https://github.com/PyAV-Org/pyav-ffmpeg>, commit `11aa2e28d0f07657da5f7256ba59e1e9214f9009`
 - a copy of it, should that address stop working: <https://github.com/MohammedEl-sayedAhmed/pyav-ffmpeg>, at the same commit
@@ -57,12 +58,16 @@ gh attestation verify av-18.1.1+lgpl1-cp311-abi3-manylinux_2_28_x86_64.whl --rep
 ```
 
 To use other versions of the LGPL libraries, run `scripts/prepare.py`, change the recipe in `work/recipe` and build again.
-Or put your own builds in place of the files in the wheel's `av.libs` folder.
+Or put your own builds in place of the files in the wheel's `av.libs` folder. They need the same names, with the hash, and
+have to use these names for each other too. LAME is a part of FFmpeg's libavcodec, so only a new build can change it.
 
-Two groups of files come from the build systems, not from the archives. The Linux wheel has libxcb, libXau and libdrm of
-the container. The Windows wheel has the runtime libraries of GCC, libwinpthread, zlib and libiconv of MSYS2. Only
-libiconv is under the LGPL, so its source is in the release too. The licence texts of these files aren't in
-`av-…-licences.txt`.
+Two groups of files come from the build systems, not from the recipe:
+
+- The Linux wheel has libxcb, libXau and libdrm of the container, all three under the MIT License. The release has the
+  source that their projects published, without the distribution's two small patches for libdrm.
+- The Windows wheel has five DLLs of MSYS2, and the release has MSYS2's source packages for them. libiconv is under the
+  LGPL, libwinpthread under the MIT and BSD licences, and zlib under its own. `libgcc_s_seh-1.dll` and `libstdc++-6.dll`
+  belong to GCC. They are under the GPL, version 3 or later, with the GCC Runtime Library Exception.
 
 ## Make a release
 
@@ -80,14 +85,20 @@ Dependabot raises the version in `reminder/requirements.txt`. That is only a rem
    files. Change the commit in this file too, and bring the copy of the recipe up to date.
 2. When the recipe is a new one, read what changed in it. Then run `scripts/prepare.py` and read the changes it prints. If
    it stops, its message says which part of the recipe is different. Correct the script for it.
-3. Make the locks again: the command is at the top of each file in `locks/`.
+3. Make the locks again: the command is at the top of each file in `locks/`. When a new cibuildwheel has another Python
+   for Windows, or other versions of the container's three libraries, the build stops. Correct `upstream.json` for it.
 4. Open a pull request. Its checks build both wheels.
 
 ## What is pinned
 
-PyAV, the recipe, every source archive, `config.guess` and `config.sub` are pinned by hash. So are the Python tools
-(`locks/`) and the actions. Three things are not: the container's packages (`vim-common` for `xxd`, signed by the
-distribution), MSYS2's compiler with its DLLs, and the image of the runner. The log names MSYS2's versions.
+These are pinned by hash: PyAV, the recipe, the source archives, `config.guess` and `config.sub`, the container, the Python
+that builds the Windows wheel, the Python tools (`locks/`) and the actions.
+
+These are not:
+
+- the container's packages (`vim-common` for `xxd`), signed by the distribution
+- MSYS2's compiler with its DLLs, and the source packages of those DLLs, signed by MSYS2. The log names their versions
+- the image of the runner, and the Python on it that starts the tools
 
 ## Licences
 
