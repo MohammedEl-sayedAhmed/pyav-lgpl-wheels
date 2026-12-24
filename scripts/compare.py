@@ -4,13 +4,15 @@ the finished wheel with the ones we built.
     python scripts/compare.py output/ffmpeg-manylinux-x86_64.tar.gz
     python scripts/compare.py ffmpeg/ffmpeg-manylinux-x86_64.tar.gz wheels/av-18.1.1+lgpl1-cp311-abi3-manylinux_2_28_x86_64.whl
 
-Exactly x264 and x265 must be left out, and nothing may be new: anything else stops the build. A library with other
-bytes is only listed. FFmpeg's own always differ, because their options do.
+By name, exactly x264 and x265 must be left out, and nothing may be new: anything else stops the build. A library with
+other bytes is only listed. FFmpeg's own always differ, because their options do.
 
 The tools that finish a wheel take a library that is missing from wherever the system has one. So the wheel must have
-every library we built, and no others but the container's in CONTAINER."""
+every library we built, once each and with the same machine code, and no others but the container's in CONTAINER. The
+tools change a library's names and paths, but not its section .text."""
 import hashlib
 import re
+import struct
 import sys
 import tarfile
 import zipfile
@@ -22,14 +24,32 @@ RENAMED = {"zlib1.dll": "libz-1.dll"}  # MSYS2's zlib, before version 1.4 and si
 CONTAINER = re.compile(r"lib(xcb(-shape|-shm|-xfixes)?|Xau|drm)\.so\.[0-9.]+")
 
 
-def libraries(path):
-    """{name: SHA-256} of the shared libraries in a tarball, links left out."""
+def code(data):
+    """The machine code (section .text) of a 64-bit library, for Linux (ELF) or for Windows (PE)."""
+    if data[:4] == b"\x7fELF":
+        start, (size, count, names) = struct.unpack_from("<Q", data, 40)[0], struct.unpack_from("<HHH", data, 58)
+        sections = [struct.unpack_from("<I20xQQ", data, start + i * size) for i in range(count)]  # name, offset, size
+        names = sections[names][1]
+        found = [data[at:at + size] for name, at, size in sections if data[names + name:names + name + 6] == b".text\0"]
+    else:
+        pe = struct.unpack_from("<I", data, 60)[0]
+        count, optional = struct.unpack_from("<H12xH", data, pe + 6)
+        # name, size, offset
+        sections = [struct.unpack_from("<8s8xII", data, pe + 24 + optional + 40 * i) for i in range(count)]
+        found = [data[at:at + size] for name, size, at in sections if name == b".text\0\0\0"]
+    if len(found) != 1 or not found[0]:
+        raise SystemExit("a library without a section .text")
+    return found[0]
+
+
+def libraries(path, facts=lambda data: hashlib.sha256(data).hexdigest()):
+    """{name: SHA-256, or other facts} of the shared libraries in a tarball, links left out."""
     found = {}
     with tarfile.open(path) as tar:
         for member in tar:
             name = member.name.rsplit("/", 1)[-1]
             if member.isfile() and re.search(r"\.dll$|\.so(\.|$)", name):
-                found[name] = hashlib.sha256(tar.extractfile(member).read()).hexdigest()
+                found[name] = facts(tar.extractfile(member).read())
     return found
 
 
@@ -48,16 +68,26 @@ def main(path):
 
 
 def finished(path, wheel):
-    """The same for the wheel. In it the names have a part of a hash: libdav1d-89961af5.so.7.0.0."""
-    ours = set(libraries(path))
+    """The same for the wheel. In it a name has a part of a hash: av.libs/libdav1d-89961af5.so.7.0.0."""
+    ours, found, wrong = libraries(path, code), {}, []
     with zipfile.ZipFile(wheel) as z:
-        found = {re.sub(r"-([0-9a-f]{32}|[0-9a-f]{8})(?=\.(so|dll))", "", n.split("/", 1)[1]) for n in z.namelist()
-                 if re.match(r"av\.libs/.+\.(so|dll)", n)}
-    out, new = sorted(ours - found), sorted(n for n in found - ours if not CONTAINER.fullmatch(n))
+        for full in z.namelist():
+            if not re.search(r"\.dll$|\.so(\.|$)", full, re.IGNORECASE) or re.fullmatch(r"av/.+\.abi3\.so", full):  # PyAV's own modules
+                continue
+            name = re.sub(r"-([0-9a-f]{32}|[0-9a-f]{8})(?=\.(so|dll))", "", full.removeprefix("av.libs/"))
+            if name in found or not full.startswith("av.libs/"):
+                wrong.append(full)
+            found[name] = code(z.read(full))
+    out, new = sorted(ours.keys() - found.keys()), sorted(found.keys() - ours.keys())
+    container = [n for n in new if CONTAINER.fullmatch(n)]
+    other = sorted(n for n in ours if n in found and ours[n] != found[n])
+    print("built, and in the wheel with the same code:", *sorted(n for n in ours if n in found and n not in other))
     print("built, and not in the wheel:", *out)
-    print("in the wheel, and not built:", *new)
-    print("the container's:", *sorted(n for n in found - ours if CONTAINER.fullmatch(n)))
-    return 1 if out or new or not found else 0
+    print("in the wheel with other code:", *other)
+    print("in the wheel twice, or outside av.libs:", *wrong)
+    print("in the wheel, and not built:", *(n for n in new if n not in container))
+    print("the container's:", *container)
+    return 1 if out or other or wrong or len(new) > len(container) or not found else 0
 
 
 if __name__ == "__main__":
