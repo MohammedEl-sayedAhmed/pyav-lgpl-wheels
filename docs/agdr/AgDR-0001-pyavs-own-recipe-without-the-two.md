@@ -1,9 +1,6 @@
 ---
 id: AgDR-0001
 timestamp: 2026-12-24T10:35:00Z
-agent: claude-code
-model: claude-opus-5-6
-trigger: user-prompt
 status: executed
 ---
 
