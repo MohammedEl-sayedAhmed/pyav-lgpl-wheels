@@ -1,0 +1,57 @@
+---
+id: AgDR-0001
+timestamp: 2026-12-24T10:35:00Z
+agent: claude-code
+model: claude-opus-5-6
+trigger: user-prompt
+status: executed
+---
+
+# PyAV's own recipe, without x264 and x265
+
+> In the context of programs that can't contain GPL parts and need PyAV, facing published wheels that all have x264 and x265, I decided to build PyAV with its own FFmpeg recipe minus these two to achieve wheels that otherwise have what PyAV's have, accepting a build to repeat for each new version of PyAV.
+
+## Context
+
+- PyAV's wheels on PyPI have x264 and x265 in them. Both are under the GPL. PyAV publishes none without them, and no
+  other project on PyPI was found that does.
+- PyAV builds its FFmpeg with a public recipe, [pyav-ffmpeg](https://github.com/PyAV-Org/pyav-ffmpeg). The recipe names
+  no licence, so its files can't be copied into this repository.
+- The LGPL asks for the source of a library, and for the scripts that build it.
+
+## Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| PyAV's recipe, without the two | The same versions as in PyAV's wheels, so each build can be compared with them library by library | FFmpeg and 16 other projects are built here, on two systems, for each new version |
+| PyAV against an LGPL build of FFmpeg from another project | No FFmpeg to build here | About 50 projects in it, each with its own licence; the old builds are deleted, so a pinned address stops working |
+| Take the two libraries out of PyAV's wheels | Nothing to build | FFmpeg is linked to both, so it doesn't load without them |
+
+## Decision
+
+Chosen: PyAV's recipe without the two, because the result differs from PyAV's own wheels only in what is left out, and
+every build can check that.
+
+- `scripts/prepare.py` finds what it takes out by name, and stops when it doesn't find exactly what it expects. A patch
+  would have to quote lines of the recipe and of FFmpeg, and it would fail on any change near them.
+- The recipe isn't copied. Each release links to it at its exact commit, and a fork keeps it in case that address stops
+  working.
+- The version is `18.1.1+lgpl1`. What comes after the `+` is Python's mark for a changed build, so nobody takes the file
+  for the one on PyPI. PyPI doesn't accept such versions, so the wheels are in the releases of this repository.
+- The files of this repository are under the BSD 3-Clause License, as PyAV's own code is.
+- A release is started by hand on `main`. It waits for the owner's approval, and the owner publishes it. Its files can't
+  change after that.
+- Everything that is downloaded is pinned by hash or by commit. The README names the three exceptions.
+
+## Consequences
+
+- These wheels can't make H.264 or H.265 video with x264 or x265. They still read both. On Windows, `h264_mf` uses the
+  encoder of the system.
+- Each new version of PyAV needs a new build, and somebody who reads what changed in the recipe. Dependabot only reminds.
+- A build needs the servers of 17 projects. When one doesn't answer, the run stops and is started again.
+
+## Artifacts
+
+- `.github/workflows/build.yml`, `upstream.json`, `scripts/`, `tools/`, `locks/`.
+- [README.md](../../README.md) describes the build, the checks and a release.
+- Issue [#1](https://github.com/MohammedEl-sayedAhmed/pyav-lgpl-wheels/issues/1).

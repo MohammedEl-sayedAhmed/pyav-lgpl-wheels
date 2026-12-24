@@ -1,0 +1,3 @@
+# Only a reminder: nothing installs this. Dependabot raises it when PyAV has a new version, and the build then stops until
+# upstream.json has that version too (README.md, A new version of PyAV)
+av==18.1.1

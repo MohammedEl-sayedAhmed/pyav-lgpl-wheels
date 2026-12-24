@@ -1,0 +1,36 @@
+# Dependabot's weekly pull requests. Each builds both wheels, like any other pull request. A release waits seven days
+# before it is proposed, so that a bad one can be found and withdrawn first.
+version: 2
+updates:
+  # A new PyAV: only a reminder, whose build stops until somebody does the steps in README.md, A new version of PyAV
+  - package-ecosystem: pip
+    directory: "/reminder"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: av
+        versions: [">=19"]  # these wheels stay at PyAV 18 for now
+
+  # The Python tools of the build: build.txt and host.txt, which uv makes from the .in files beside them
+  - package-ecosystem: uv
+    directory: "/locks"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      tools:
+        patterns: ["*"]
+
+  # The actions, each pinned to a commit with its version in a comment
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

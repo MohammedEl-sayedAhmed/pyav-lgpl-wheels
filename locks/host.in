@@ -1,0 +1,2 @@
+cibuildwheel==4.4.0
+delvewheel==1.13.4
