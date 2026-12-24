@@ -1,0 +1,348 @@
+# Builds the wheels for Linux and Windows (README.md). A pull request builds and checks them. A run by hand can also
+# make a draft release, which a person then reads and publishes.
+#   sources   everything pinned in upstream.json and in the recipe is downloaded once and checked
+#   ffmpeg    FFmpeg and the libraries it needs, without x264 and x265, compared with the ones PyAV publishes
+#   wheel     PyAV against that FFmpeg; tools/check_wheel.py checks the finished wheel where it is installed
+#   both      whether everything before it passed: the one check that main asks for
+#   release   (by hand on main, with "release" ticked) the wheels, their sources, licences and SHA-256 sums in a draft
+name: Build
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Make a draft release from this build"
+        type: boolean
+        default: false
+
+permissions: {}
+
+# A new commit in a pull request stops the build of the one before. A run by hand has a group of its own, so that no other
+# run ever stops it
+concurrency:
+  group: build-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  sources:
+    name: sources
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      recipe: ${{ steps.version.outputs.recipe }}
+      copy: ${{ steps.version.outputs.copy }}
+      container: ${{ steps.version.outputs.container }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: The version and the tag
+        id: version
+        shell: bash  # named, so that a failure before the | stops the step
+        run: python scripts/upstream.py | tee -a "$GITHUB_OUTPUT"
+
+      - name: Get PyAV and the recipe, and take x264 and x265 out of it (the log shows the changes)
+        run: python scripts/prepare.py
+
+      - name: Get the other projects' sources (the recipe checks their SHA-256)
+        run: python scripts/grab.py
+        working-directory: work/recipe
+
+      # one tar file: an artifact would lose the files' permissions
+      - name: Pack
+        run: tar cf prepared.tar work
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prepared
+          path: prepared.tar
+          if-no-files-found: error
+          retention-days: 1  # only for the next jobs: it has the recipe in it
+
+      # What the release needs of it, without the recipe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sources
+          path: |
+            work/av-*.tar.gz
+            work/container
+            work/recipe/source
+          if-no-files-found: error
+
+  ffmpeg:
+    name: ffmpeg (${{ matrix.os }})
+    needs: sources
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            build: cp311-manylinux_x86_64
+            tarball: ffmpeg-manylinux-x86_64.tar.gz
+            shell: bash
+          - os: windows-latest
+            build: cp311-win_amd64
+            tarball: ffmpeg-windows-x86_64.tar.gz
+            shell: 'msys2 {0}'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      # The compiler for Windows. MSYS2 has only its newest packages, so these aren't pinned (README.md)
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        if: runner.os == 'Windows'
+        with:
+          msystem: MINGW64
+          path-type: inherit
+          install: >-
+            base-devel
+            openssl-devel
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-nasm
+
+      # For the release: the five DLLs of MSYS2 that go into the Windows wheel, each with the source package of its version,
+      # checked against its signature with MSYS2's keys, and with its licence. Before the build, so that a failure shows soon
+      - name: Get the sources and licences of MSYS2's DLLs
+        if: runner.os == 'Windows'
+        run: |
+          set -euo pipefail
+          mkdir -p msys2/licences
+          cd msys2
+          for dll in libgcc_s_seh-1 libiconv-2 libstdc++-6 libwinpthread-1 libz-1; do
+            package=$(pacman -Qqo "/mingw64/bin/$dll.dll")
+            version=$(pacman -Q "$package" | cut -d' ' -f2)
+            base=$(sed -n '/^%BASE%$/{n;p}' "/var/lib/pacman/local/$package-$version/desc")
+            source="$base-$version.src.tar.zst"
+            echo "$dll.dll: $package $version, from $source"
+            cp -r "/mingw64/share/licenses/${package#mingw-w64-x86_64-}" licences/
+            if [ ! -e "$source" ]; then  # GCC's has two of the DLLs
+              for file in "$source" "$source.sig"; do
+                curl -fsSL --retry 3 -o "$file" "https://repo.msys2.org/mingw/sources/$file" ||
+                  { echo "::error::MSYS2's server doesn't give $file, the source of $dll.dll"; exit 1; }
+              done
+              # As pacman checks its packages: a key that MSYS2's keyring trusts, not any key in it. "pacman-key --verify"
+              # does the same, but not on MSYS2: it wants a line in gpg.conf that MSYS2's own version never writes
+              status=$(gpg --homedir /etc/pacman.d/gnupg --status-fd 1 --verify "$source.sig" "$source")
+              grep -E '^\[GNUPG:\] TRUST_(FULLY|ULTIMATE) ' <<< "$status"
+            fi
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'Windows'
+        with:
+          name: msys2
+          path: msys2
+          if-no-files-found: error
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prepared
+
+      # As PyAV builds it: cibuildwheel runs the recipe before it builds an empty wheel. The tarball is the result. On Windows
+      # the recipe writes it to output/ in its own folder, so cibuildwheel has to use that folder too
+      - name: Build FFmpeg
+        env:
+          CIBW_BUILD: ${{ matrix.build }}
+          CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
+          CIBW_BUILD_FRONTEND: "pip; args: --no-build-isolation"
+          CIBW_DEPENDENCY_VERSIONS: locks/cibw.txt  # delvewheel, abi3audit and virtualenv: pip checks the hashes in it
+          CIBW_BEFORE_BUILD_LINUX: pip install --require-hashes -r locks/build.txt && python scripts/build-ffmpeg.py /tmp/vendor
+          CIBW_BEFORE_BUILD_WINDOWS: pip install --require-hashes -r locks\build.txt && python scripts\build-ffmpeg.py C:\cibw\vendor
+          CIBW_REPAIR_WHEEL_COMMAND_LINUX: LD_LIBRARY_PATH=/tmp/vendor/lib:$LD_LIBRARY_PATH auditwheel repair --exclude libmvec.so.1 -w {dest_dir} {wheel}
+          CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: delvewheel repair --add-path C:\cibw\vendor\bin -w {dest_dir} {wheel}
+          CIBW_TEST_COMMAND: python -c "import dummy"
+        run: |
+          tar xf prepared.tar
+          python -m pip install --require-hashes -r locks/host.txt
+          if [ "$RUNNER_OS" = Windows ]; then python scripts/windows_python.py; fi
+          cd work/recipe
+          python -m cibuildwheel --output-dir output
+          mv output ../../output
+
+      - name: Compare the libraries with the ones PyAV publishes
+        env:
+          TARBALL: ${{ matrix.tarball }}
+        run: python scripts/compare.py "output/$TARBALL"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg-${{ runner.os }}
+          path: output/ffmpeg-*.tar.gz
+          if-no-files-found: error
+
+  wheel:
+    name: wheel (${{ matrix.os }})
+    needs: [sources, ffmpeg]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            build: cp311-manylinux_x86_64
+          - os: windows-latest
+            build: cp311-win_amd64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prepared
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ffmpeg-${{ runner.os }}
+          path: ffmpeg
+
+      # The wheel is for the stable ABI (cp311-abi3): one file for Python 3.11 and every later one
+      - name: Build and check the wheel
+        env:
+          VERSION: ${{ needs.sources.outputs.version }}
+          CIBW_BUILD: ${{ matrix.build }}
+          CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
+          CIBW_BUILD_FRONTEND: "pip; args: --no-build-isolation"
+          CIBW_DEPENDENCY_VERSIONS: locks/cibw.txt  # delvewheel, abi3audit and virtualenv: pip checks the hashes in it
+          # rpm stops the build when the container has other versions of its libraries than upstream.json
+          CIBW_BEFORE_BUILD_LINUX: >-
+            pip install --require-hashes -r locks/build.txt && python tools/vendor.py /tmp/vendor &&
+            rpm -q ${{ needs.sources.outputs.container }}
+          CIBW_BEFORE_BUILD_WINDOWS: pip install --require-hashes -r locks\build.txt && python tools\vendor.py C:\cibw\vendor
+          CIBW_ENVIRONMENT_LINUX: LD_LIBRARY_PATH=/tmp/vendor/lib:$LD_LIBRARY_PATH PKG_CONFIG_PATH=/tmp/vendor/lib/pkgconfig
+          CIBW_ENVIRONMENT_WINDOWS: INCLUDE=C:\\cibw\\vendor\\include LIB=C:\\cibw\\vendor\\lib
+          CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: delvewheel repair --add-path C:\cibw\vendor\bin -w {dest_dir} {wheel}
+          CIBW_TEST_COMMAND: python {project}/tools/check_wheel.py ${{ needs.sources.outputs.version }}
+        run: |
+          tar xf prepared.tar
+          mkdir work/pyav/tarballs
+          cp ffmpeg/ffmpeg-*.tar.gz work/pyav/tarballs/
+          python -m pip install --require-hashes -r locks/host.txt
+          if [ "$RUNNER_OS" = Windows ]; then python scripts/windows_python.py; fi
+          cd work/pyav
+          python -m cibuildwheel --output-dir ../../wheels
+          ls ../../wheels/av-"$VERSION"-cp311-abi3-*.whl
+
+      - name: Compare the wheel's libraries with the ones we built
+        run: python scripts/compare.py ffmpeg/ffmpeg-*.tar.gz wheels/*.whl
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheel-${{ runner.os }}
+          path: wheels/*.whl
+          if-no-files-found: error
+
+  # GitHub counts a job that was skipped as passed, and "wheel" is skipped when FFmpeg fails. This one always runs
+  both:
+    name: both wheels
+    if: always()
+    needs: [sources, ffmpeg, wheel]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Did everything pass?
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          test "$RESULTS" = "success success success"
+
+  release:
+    name: release
+    if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main'
+    needs: [sources, wheel]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: release  # waits for a person's approval
+    permissions:
+      contents: write      # the draft release
+      id-token: write      # the attestation: which workflow and commit made these files
+      attestations: write  # stores it beside the repository
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wheel-*
+          merge-multiple: true
+          path: dist
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sources
+          path: work
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: msys2
+          path: msys2
+
+      - name: Collect the wheels, the sources and the licences
+        run: |
+          python scripts/sources.py msys2
+          cd dist
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+
+      - name: Make the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.sources.outputs.tag }}
+          VERSION: ${{ needs.sources.outputs.version }}
+          RECIPE: ${{ needs.sources.outputs.recipe }}
+          COPY: ${{ needs.sources.outputs.copy }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "::error::There is a release or a draft $TAG already. Raise build in upstream.json, or delete the draft"
+            exit 1
+          fi
+          here="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA"
+          printf '%s\n' \
+            "PyAV without x264 and x265, for Linux and Windows on x86-64. [README.md]($here/README.md) says how it is made." "" \
+            "- The sources and licences of the libraries are in the files below." \
+            "- FFmpeg was built with [PyAV's recipe]($RECIPE) at that commit ([copy]($COPY)), changed by [prepare.py]($here/scripts/prepare.py)." > notes.md
+          gh release create "$TAG" dist/* --draft --target "$GITHUB_SHA" --title "PyAV $VERSION" --notes-file notes.md
