@@ -125,7 +125,8 @@ jobs:
         with:
           name: prepared
 
-      # As PyAV builds it: cibuildwheel runs the recipe before it builds an empty wheel. The tarball is the result
+      # As PyAV builds it: cibuildwheel runs the recipe before it builds an empty wheel. The tarball is the result. On Windows
+      # the recipe writes it to output/ in its own folder, so cibuildwheel has to use that folder too
       - name: Build FFmpeg
         env:
           CIBW_BUILD: ${{ matrix.build }}
@@ -140,7 +141,8 @@ jobs:
           tar xf prepared.tar
           python -m pip install --require-hashes -r locks/host.txt
           cd work/recipe
-          python -m cibuildwheel --output-dir ../../output
+          python -m cibuildwheel --output-dir output
+          mv output ../../output
 
       - name: Compare the libraries with the ones PyAV publishes
         env:
@@ -154,7 +156,7 @@ jobs:
           version=$(pacman -Q mingw-w64-x86_64-libiconv | cut -d' ' -f2)
           curl -fsSL --retry 3 -o "output/mingw-w64-libiconv-$version.src.tar.zst" \
             "https://repo.msys2.org/mingw/sources/mingw-w64-libiconv-$version.src.tar.zst"
-          pacman -Q mingw-w64-x86_64-gcc-libs mingw-w64-x86_64-libiconv mingw-w64-x86_64-libwinpthread mingw-w64-x86_64-zlib
+          pacman -Qo /mingw64/bin/{libgcc_s_seh-1,libiconv-2,libstdc++-6,libwinpthread-1,zlib1}.dll  # for the log
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
