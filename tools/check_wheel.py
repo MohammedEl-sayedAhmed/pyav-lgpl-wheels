@@ -1,5 +1,6 @@
 """Checks an installed wheel, on the system it is for: its version, its licence as FFmpeg reports it, that x264 and
-x265 aren't in it, and that the encoders in VIDEO and SOUND work. On Windows it also tries the H.264 encoder of the system.
+x265 aren't in it, and that the encoders in VIDEO and SOUND work. On Windows and macOS it also tries the H.264 encoder of
+the system.
 
     python tools/check_wheel.py 18.1.1+lgpl1
 
@@ -15,6 +16,7 @@ import av
 LICENCE = "LGPL version 3 or later"
 FORBIDDEN = re.compile(r"--enable-(?:gpl|nonfree|libx264|libx265)\b")
 VIDEO = (("libvpx-vp9",), ("mpeg4",))
+SYSTEM = {"win32": "h264_mf", "darwin": "h264_videotoolbox"}  # the H.264 encoder that the system brings
 SOUND = (("libopus", "flt", 48000), ("aac", "fltp", 48000), ("libmp3lame", "fltp", 44100), ("flac", "s16", 16000))
 
 
@@ -81,15 +83,15 @@ def problems(version):
                 print(f"{args[0]}: works")
             except Exception as e:
                 found.append(f"{args[0]} doesn't work: {type(e).__name__}: {e}")
-    if sys.platform == "win32":
-        if "h264_mf" not in av.codecs_available:
-            found.append("h264_mf, the H.264 encoder of Windows, isn't built in")
-        else:
-            try:
-                pictures("h264_mf")
-                print("h264_mf: works")
-            except Exception as e:  # Windows Server and Windows N may have no Media Foundation: not the wheel's fault
-                print(f"h264_mf: doesn't work on this Windows ({type(e).__name__}: {e})")
+    system = SYSTEM.get(sys.platform)
+    if system and system not in av.codecs_available:
+        found.append(f"{system}, the H.264 encoder of the system, isn't built in")
+    elif system:
+        try:
+            pictures(system)
+            print(f"{system}: works")
+        except Exception as e:  # Windows Server, Windows N and a virtual Mac may have none: not the wheel's fault
+            print(f"{system}: doesn't work on this computer ({type(e).__name__}: {e})")
     return found
 
 
