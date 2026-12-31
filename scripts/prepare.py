@@ -2,7 +2,7 @@
 
   work/recipe   pyav-ffmpeg at its pinned commit, without x264 and x265 (without_x26x), and with the zlib that
                 Windows needs today (with_libz1). source/ has the pinned config.guess and config.sub, so the recipe
-                doesn't fetch today's
+                doesn't fetch today's, and the archives that only our own release still has (kept)
   work/pyav     PyAV's source package, with the version of our wheel, the locks and tools/
   work/container   the source archives of the three libraries that the Linux wheel gets from the build container
 
@@ -106,6 +106,18 @@ def recipe():
         download(PINS["config"]["url"] + name, folder / "source" / name, PINS["config"][name])
 
 
+def kept():
+    """Source archives whose project is gone from the internet. The sources of an earlier release have them, and the
+    recipe's scripts/grab.py checks the SHA-256 of each one as if it had downloaded it."""
+    pins = PINS["kept"]
+    sources = download(pins["url"], WORK / "kept.tar", pins["sha256"])
+    with tarfile.open(sources) as tar:
+        for name in pins["archives"]:
+            (member,) = [m for m in tar if m.isfile() and m.name.endswith(f"/archives/{name}")]
+            (WORK / "recipe" / "source" / name).write_bytes(tar.extractfile(member).read())
+    sources.unlink()
+
+
 def container():
     for pins in PINS["container"].values():
         download(pins["url"], WORK / "container" / pins["url"].rsplit("/", 1)[1], pins["sha256"])
@@ -133,6 +145,7 @@ if __name__ == "__main__":
         if made.exists():
             raise SystemExit(f"{made} is there already: delete it first")
     recipe()
+    kept()
     container()
     pyav()
     print(f"prepared {VERSION}")

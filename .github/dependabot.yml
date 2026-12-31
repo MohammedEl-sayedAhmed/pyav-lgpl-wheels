@@ -1,4 +1,4 @@
-# Dependabot's weekly pull requests. Each builds both wheels, like any other pull request. A release waits seven days
+# Dependabot's weekly pull requests. Each builds every wheel, like any other pull request. A release waits seven days
 # before it is proposed, so that a bad one can be found and withdrawn first.
 version: 2
 updates:
